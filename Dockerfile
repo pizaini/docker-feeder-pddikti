@@ -1,35 +1,44 @@
-FROM ubuntu:22.04
+﻿FROM ubuntu:22.04
+
 ENV DEBIAN_FRONTEND=noninteractive
+WORKDIR /app
 
 RUN apt-get update && \
-    apt-get install -yq tzdata && \
-    ln -fs /usr/share/zoneinfo/Asia/Jakarta /etc/localtime && \
-    dpkg-reconfigure -f noninteractive tzdata
-RUN apt-get update \
-    && apt-get install -y --allow-unauthenticated \
+    apt-get install -y --no-install-recommends \
+        tzdata \
         curl \
+        wget \
+        unzip \
+        jq \
         p7zip-full \
         nginx \
-        supervisor
+        supervisor \
+        docker.io \
+        docker-compose && \
+    ln -fs /usr/share/zoneinfo/Asia/Jakarta /etc/localtime && \
+    dpkg-reconfigure --frontend noninteractive tzdata && \
+    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
+    apt-get install -y --no-install-recommends nodejs && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
 
-RUN curl -sL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -yq nodejs
+RUN groupadd -g 1000 www && \
+    useradd -u 1000 -ms /bin/bash -g www www && \
+    mkdir -p /var/log/supervisor /app/scratch /app/update-host && \
+    chown -R www:www /var/log/supervisor /app
 
-# Clear cache
-RUN apt-get clean && rm -rf /var/lib/apt/lists/*
-
-RUN groupadd -g 1000 www
-RUN useradd -u 1000 -ms /bin/bash -g www www
-
-COPY --chown=www:www . .
-
-#Copy nginx config
+COPY --chown=www:www app/server-linux /app/server-linux
+COPY --chown=www:www app/feeder.conf.json /app/feeder.conf.json
+COPY --chown=www:www app/public/ /app/public/
+COPY --chown=www:www app/scratch/ /app/scratch/
+COPY --chown=www:www updater-docker/ /app/updater-docker/
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
+COPY etc/supervisor/supervisord.conf /etc/supervisor/supervisord.conf
 
-RUN mkdir -p /var/log/supervisor
-RUN chown www:www /var/log/supervisor
+RUN chmod 750 /app/server-linux && \
+    chmod +x /app/updater-docker/update.sh 2>/dev/null || true && \
+    chown -R www:www /app
 
-# Make executeable
-RUN chmod +x /app/server-linux
+EXPOSE 8100
 
-#run
-CMD ["/usr/bin/supervisord"]
+CMD ["/usr/bin/supervisord", "-n", "-c", "/etc/supervisor/supervisord.conf"]
